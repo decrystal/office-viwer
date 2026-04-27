@@ -33,3 +33,5 @@ http://127.0.0.1:3100/?url=/docs/demo.pptx
 ## Notes
 
 Document URLs are fetched by the browser, so cross-origin Office URLs must allow CORS. `file://` URLs cannot be fetched from an HTTP iframe by browser security policy; use the local file button or serve local Office files over HTTP.
+
+The page crops the LibreOffice canvas by default to keep only the preview area: slide thumbnails plus the main document canvas. The top menu/toolbar, right navigator, and bottom status bar are outside the visible iframe viewport.

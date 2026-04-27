@@ -19,6 +19,9 @@
         --text-main: #111827;
         --text-muted: #4b5563;
         --accent: #0f766e;
+        --office-crop-top: 96px;
+        --office-crop-right: 430px;
+        --office-crop-bottom: 42px;
       }
 
       * {
@@ -38,11 +41,16 @@
       #previewRoot {
         position: fixed;
         inset: 0;
+        overflow: hidden;
+        background: #b8b8b8;
       }
 
       #qtcanvas {
-        width: 100vw;
-        height: 100vh;
+        position: absolute;
+        left: 0;
+        top: calc(-1 * var(--office-crop-top));
+        width: calc(100vw + var(--office-crop-right));
+        height: calc(100vh + var(--office-crop-top) + var(--office-crop-bottom));
         border: 0;
         padding: 0;
         outline: 0;
