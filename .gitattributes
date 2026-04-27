@@ -1,2 +1,22 @@
+* text=auto
+
+*.data binary
+*.metadata text
+*.wasm binary
+*.ppt binary
+*.pptx binary
+*.doc binary
+*.docx binary
+*.xls binary
+*.xlsx binary
+*.pdf binary
+*.odt binary
+*.odp binary
+*.ods binary
+*.ttf binary
+*.ttc binary
+*.otf binary
+*.woff binary
+*.woff2 binary
 soffice.data filter=lfs diff=lfs merge=lfs -text
 soffice.wasm filter=lfs diff=lfs merge=lfs -text

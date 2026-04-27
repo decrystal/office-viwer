@@ -1,117 +1,167 @@
 <!DOCTYPE html>
-<!-- SPDX-License-Identifier: MIT -->
 <html>
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <script src="assets/vendor/jszip/jszip.min.js"></script>
     <script src="assets/vendor/office-preview/font-normalizer.js"></script>
     <script type="text/javascript">
-      // Relative URLs break if the main URL's last directory has no slash.
-      // Some web servers don't add that / as "Apache DirectorySlash" does.
       if (!location.pathname.endsWith('/') && !location.pathname.endsWith('.html')) {
         location.replace(location.pathname + '/' + location.search + location.hash);
       }
     </script>
-    <title>ZetaJS Demo: Web Office</title>
-    <link href="assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <title>Office Preview</title>
     <style>
+      :root {
+        color-scheme: light;
+        --panel-bg: rgba(250, 250, 250, 0.94);
+        --panel-border: rgba(15, 23, 42, 0.12);
+        --text-main: #111827;
+        --text-muted: #4b5563;
+        --accent: #0f766e;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #b8b8b8;
+        font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      }
+
+      #previewRoot {
+        position: fixed;
+        inset: 0;
+      }
+
+      #qtcanvas {
+        width: 100vw;
+        height: 100vh;
+        border: 0;
+        padding: 0;
+        outline: 0;
+        visibility: hidden;
+      }
+
+      #loadingInfo {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background:
+          radial-gradient(circle at 20% 20%, rgba(15, 118, 110, 0.14), transparent 32%),
+          linear-gradient(135deg, #f8fafc 0%, #e5e7eb 100%);
+      }
+
+      .status-card {
+        width: min(560px, 100%);
+        padding: 28px;
+        border: 1px solid var(--panel-border);
+        border-radius: 20px;
+        background: var(--panel-bg);
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
+      }
+
       .spinner {
-        border: 16px solid #1F2937; /* ZetaOffice brand color */
-        border-top: 16px solid #059669; /* ZetaOffice brand color */
+        width: 44px;
+        height: 44px;
+        margin-bottom: 18px;
+        border: 5px solid rgba(15, 118, 110, 0.18);
+        border-top-color: var(--accent);
         border-radius: 50%;
-        width: 120px;
-        height: 120px;
-        position: relative;
-        left: 100px;  /* adjust to center */
-        animation: spin 2s linear infinite;
+        animation: spin 0.9s linear infinite;
+      }
+
+      #loadingTitle {
+        margin: 0 0 8px;
+        color: var(--text-main);
+        font-size: 22px;
+        font-weight: 650;
+      }
+
+      #loadingStatus {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 14px;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+      }
+
+      #localActions {
+        display: none;
+        margin-top: 20px;
+      }
+
+      #btnSelectFile {
+        appearance: none;
+        border: 0;
+        border-radius: 999px;
+        padding: 11px 18px;
+        background: var(--accent);
+        color: #ffffff;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 650;
+      }
+
+      #btnSelectFile:disabled {
+        cursor: wait;
+        opacity: 0.62;
       }
 
       @keyframes spin {
-        0% { transform: rotate(0deg); }
-        100% { transform: rotate(360deg); }
-      }
-
-      .controls {
-        display: flex;
-        gap: 16px;
-        margin-bottom: 16px;
-      }
-
-      .canvas-wrapper {
-        position: relative;
-      }
-
-      /* position: Makes the loading animation overlay the canvas.
-      /    Needs a surrounding table with fixed width to work properly.
-      /  onselectstart: Prevents accidently selecting / highlighting the canvas.
-      /    Must be set on the surrounding HTML element. (tested in Firefox-128) */
-      .loading-overlay {
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
+        to { transform: rotate(360deg); }
       }
     </style>
   </head>
   <body>
-
-    <div class="container-fluid">
-      <div class="row" style="width: 100%;">
-        <div class="col">
-          <h1 class="mt-3">ZetaJS Demo: Web Office</h1>
-        </div>
-      </div>
-
-      <div class="row" style="width: 100%;">
-        <div class="col">
-          <div class="controls">
-            <button class="btn btn-light" id="btnUploadFile" onclick="btnUploadFileFunc()" disabled>Select File</button>
-            <button class="btn btn-light" id="btnDownloadFile" onclick="btnDownloadFileFunc()" disabled>Save File</button>
+    <main id="previewRoot" onselectstart="event.preventDefault()">
+      <div id="loadingInfo">
+        <section class="status-card">
+          <div class="spinner" aria-hidden="true"></div>
+          <h1 id="loadingTitle">Office Preview is loading...</h1>
+          <p id="loadingStatus">Loading bundled WASM runtime...</p>
+          <div id="localActions">
+            <button id="btnSelectFile" type="button">Select Office File</button>
           </div>
-        </div>
+        </section>
       </div>
+      <canvas
+        id="qtcanvas"
+        contenteditable="true"
+        oncontextmenu="event.preventDefault()"
+        onkeydown="event.preventDefault()">
+      </canvas>
+    </main>
 
-      <div class="row" style="width: 100%;">
-        <div class="col">
-          <div class="canvas-wrapper" onselectstart="event.preventDefault()">
-            <div id="loadingInfo" class="loading-overlay">
-              <div class="spinner"></div><br>
-              <h2 id="loadingTitle">ZetaOffice is loading...</h2>
-              <p id="loadingStatus">Loading bundled office runtime and fonts...</p>
-            </div>
-            <canvas
-              id="qtcanvas" contenteditable="true" class="qt-canvas"
-              oncontextmenu="event.preventDefault()" onkeydown="event.preventDefault()"
-              style="border: 0px none; padding: 0; outline: 1px solid #cccccc; width:100%; height:calc(100vh - 220px); visibility:hidden;">
-              <!-- Qt requires the canvas to have the ID "qtcanvas". -->
-              <!-- The canvas *must not* have any border or padding, or mouse coords will be wrong. -->
-              <!-- An outline is fine though. -->
-            </canvas>
-          </div>
-        </div>
-      </div>
-
-    </div>
     <script type="text/javascript">
       'use strict';
 
-      // Resolve the soffice runtime assets relative to this page so the demo can
-      // be embedded from any static directory or iframe base URL.
-      let soffice_base_url = window.soffice_base_url || new URL('./', document.baseURI).href;
-      let soffice_script_url = window.soffice_script_url || new URL('soffice.js', soffice_base_url).href;
-
+      const query = new URLSearchParams(location.search);
+      const initialDocumentUrl = query.get('url') || '';
+      const sofficeBaseUrl = window.soffice_base_url || new URL('./', document.baseURI).href;
+      const sofficeScriptUrl = window.soffice_script_url || new URL('soffice.js', sofficeBaseUrl).href;
       const canvas = document.getElementById('qtcanvas');
       const loadingInfo = document.getElementById('loadingInfo');
       const loadingTitle = document.getElementById('loadingTitle');
       const loadingStatus = document.getElementById('loadingStatus');
-      const btnUploadFile = document.getElementById('btnUploadFile');
-      const btnDownloadFile = document.getElementById('btnDownloadFile');
-      const runtimeFontManifestUrl = window.zetaRuntimeFontManifestUrl ||
-        new URL('assets/zeta-fonts/runtime-font-manifest.zh-cn-99.json', document.baseURI).href;
+      const localActions = document.getElementById('localActions');
+      const btnSelectFile = document.getElementById('btnSelectFile');
       const S_IFMT = 61440;
       const S_IFDIR = 16384;
 
+      let thrPort;
       let filename;
+      let lastDevicePixelRatio = window.devicePixelRatio;
+
       function setLoadingStatus(title, detail) {
         if (title) {
           loadingTitle.textContent = title;
@@ -121,6 +171,22 @@
         }
       }
 
+      function showPreview() {
+        window.dispatchEvent(new Event('resize'));
+        setTimeout(function() {
+          loadingInfo.style.display = 'none';
+          canvas.style.visibility = 'visible';
+        }, 1000);
+      }
+
+      function showFatalError(error) {
+        console.error(error);
+        canvas.style.visibility = 'hidden';
+        loadingInfo.style.display = 'grid';
+        localActions.style.display = initialDocumentUrl ? 'none' : 'block';
+        setLoadingStatus('Preview failed', error && error.message ? error.message : String(error));
+      }
+
       function ensureDir(dirPath) {
         let current = '';
         for (const part of dirPath.split('/').filter(Boolean)) {
@@ -128,13 +194,6 @@
           try {
             FS.mkdir(current);
           } catch (error) {}
-        }
-      }
-
-      function ensureParentDir(filePath) {
-        const parent = filePath.split('/').slice(0, -1).join('/');
-        if (parent) {
-          ensureDir(parent);
         }
       }
 
@@ -156,67 +215,53 @@
         } catch (error) {}
       }
 
-      async function fetchBinary(url) {
-        const response = await fetch(url, { cache: 'no-store' });
-        if (!response.ok) {
-          throw new Error(`Failed to fetch ${url}: ${response.status}`);
-        }
-        return new Uint8Array(await response.arrayBuffer());
+      function sanitizeFileName(value) {
+        return (value || 'document')
+          .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 160) || 'document';
       }
 
-      async function installRuntimeFonts() {
-        setLoadingStatus('Preparing fonts...', 'Loading local PPTX font pack...');
-        const manifestResponse = await fetch(runtimeFontManifestUrl, { cache: 'no-store' });
-        if (!manifestResponse.ok) {
-          throw new Error(`Failed to fetch runtime font manifest: ${manifestResponse.status}`);
-        }
-
-        const manifest = await manifestResponse.json();
-        const fonts = Array.isArray(manifest.fonts) ? manifest.fonts : [];
-
-        ensureDir('/instdir/share/fonts/truetype/local');
-        clearDir('/instdir/share/fonts/truetype/local');
-        clearDir('/instdir/share/fontconfig/cache');
-
-        if (manifest.configUrl) {
-          setLoadingStatus('Preparing fonts...', 'Loading font alias rules...');
-          const configBytes = await fetchBinary(manifest.configUrl);
-          FS.writeFile('/instdir/share/fonts/truetype/fc_local.conf', configBytes);
-        }
-
-        for (let index = 0; index < fonts.length; index += 1) {
-          const font = fonts[index];
-          const targetPath = `/instdir/share/fonts/truetype/${font.target}`;
-          const label = font.family || font.target || font.url;
-          setLoadingStatus(
-            'Preparing fonts...',
-            `Loading font ${index + 1}/${fonts.length}: ${label}`
-          );
-          const fontBytes = await fetchBinary(font.url);
-          ensureParentDir(targetPath);
-          FS.writeFile(targetPath, fontBytes);
-        }
-
-        setLoadingStatus('Preparing fonts...', 'Finalizing Office runtime...');
+      function extensionFromContentType(contentType) {
+        const type = (contentType || '').split(';')[0].trim().toLowerCase();
+        const extensions = {
+          'application/vnd.ms-powerpoint': '.ppt',
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+          'application/msword': '.doc',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+          'application/vnd.ms-excel': '.xls',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+          'application/vnd.oasis.opendocument.text': '.odt',
+          'application/vnd.oasis.opendocument.presentation': '.odp',
+          'application/vnd.oasis.opendocument.spreadsheet': '.ods'
+        };
+        return extensions[type] || '';
       }
 
-      var Module = {
-        canvas,
-        uno_scripts: ['./assets/vendor/zetajs/zeta.js', './office_thread.js'],
-        locateFile: function(path) { return soffice_base_url + path; },
-      };
-      if (soffice_base_url !== '') {
-        // Point worker reloads to the script URL that bootstrapped the app.
-        Module.mainScriptUrlOrBlob = new Blob(
-          ["importScripts('"+soffice_script_url+"');"], {type: 'text/javascript'});
+      function fileNameFromContentDisposition(value) {
+        const match = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(value || '');
+        if (!match) {
+          return '';
+        }
+        return decodeURIComponent(match[1] || match[2] || '');
       }
 
-      let thrPort;     // zetajs thread communication
-      let lastDevicePixelRatio = window.devicePixelRatio;
+      function fileNameFromUrl(url, headers) {
+        const headerName = fileNameFromContentDisposition(headers.get('content-disposition'));
+        if (headerName) {
+          return sanitizeFileName(headerName);
+        }
 
-      let fileHandle;
-      let useFSAPI = 'showOpenFilePicker' in window;
-      async function normalizeUploadedOfficeFile(file) {
+        const urlName = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '');
+        const extension = extensionFromContentType(headers.get('content-type'));
+        const cleanName = sanitizeFileName(urlName || `document${extension || ''}`);
+        return /\.[a-z0-9]{2,8}$/i.test(cleanName) || !extension
+          ? cleanName
+          : `${cleanName}${extension}`;
+      }
+
+      async function normalizeOfficeFile(file) {
         if (!window.OfficePreviewFontNormalizer) {
           return file;
         }
@@ -225,133 +270,162 @@
           onStatus: setLoadingStatus
         });
       }
-      async function btnUploadFileFunc() {
-        if (useFSAPI) {
-          // File System Access API
-          [fileHandle] = await window.showOpenFilePicker();
-          let fileData = await fileHandle.getFile();
-          fileData = await normalizeUploadedOfficeFile(fileData);
-          filename = fileData.name;
-          let arrayBuffer = await fileData.arrayBuffer();
-          try { FS.mkdir('/tmp/office/'); } catch {}
-          await FS.writeFile('/tmp/office/' + filename, new Uint8Array(arrayBuffer));
-          await thrPort.postMessage({ cmd: 'upload', filename });
-        } else {
-          // Fallback for unsupported browsers
-          const fileInput = document.createElement("input");
-          fileInput.type = "file";
-          fileInput.onchange = async (event) => {
-            let file = event.target.files[0];
-            file = await normalizeUploadedOfficeFile(file);
-            filename = file.name;
-            const arrayBuffer = await file.arrayBuffer();
-            try { FS.mkdir('/tmp/office/'); } catch {}
-            await FS.writeFile('/tmp/office/' + filename, new Uint8Array(arrayBuffer));
-            await thrPort.postMessage({ cmd: 'upload', filename });
-          };
-          fileInput.click();
+
+      async function fetchDocumentFile(rawUrl) {
+        const url = new URL(rawUrl, document.baseURI);
+        if (url.protocol === 'file:') {
+          throw new Error('Browser pages served over HTTP cannot fetch file:// URLs. Use the local file button, or serve the Office file over HTTP(S).');
         }
-        loadingInfo.style.display = null;
-        btnUploadFile.disabled = "disabled";
+
+        setLoadingStatus('Loading document...', url.href);
+        const response = await fetch(url.href, { cache: 'no-store', mode: 'cors' });
+        if (!response.ok) {
+          throw new Error(`Failed to fetch document: ${response.status} ${response.statusText}`);
+        }
+
+        const bytes = await response.arrayBuffer();
+        return new File([bytes], fileNameFromUrl(url, response.headers), {
+          type: response.headers.get('content-type') || 'application/octet-stream'
+        });
       }
 
-      function btnDownloadFileFunc() {
-        thrPort.postMessage({ cmd: 'download' });
+      async function openOfficeFile(file) {
+        loadingInfo.style.display = 'grid';
+        localActions.style.display = 'none';
+        canvas.style.visibility = 'hidden';
+
+        const normalizedFile = await normalizeOfficeFile(file);
+        filename = sanitizeFileName(normalizedFile.name);
+        setLoadingStatus('Opening document...', filename);
+
+        ensureDir('/tmp/office');
+        clearDir('/tmp/office');
+        const arrayBuffer = await normalizedFile.arrayBuffer();
+        FS.writeFile(`/tmp/office/${filename}`, new Uint8Array(arrayBuffer));
+        thrPort.postMessage({ cmd: 'upload', filename });
       }
 
-      async function saveFile(blob) {
-         const writable = await fileHandle.createWritable();
-         await writable.write(blob);
-         await writable.close();
+      async function openDocumentUrl(rawUrl) {
+        if (!rawUrl) {
+          throw new Error('Missing document URL. Use /?url=https%3A%2F%2Fexample.com%2Fdemo.pptx');
+        }
+
+        const url = new URL(rawUrl, document.baseURI);
+        const file = await fetchDocumentFile(url.href);
+        await openOfficeFile(file);
       }
 
-      function downloadFile(blob) {
-        // Fallback for unsupported browsers
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = filename;
-        link.style = 'display:none';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(link.href);
+      function showLocalFilePicker() {
+        canvas.style.visibility = 'hidden';
+        loadingInfo.style.display = 'grid';
+        localActions.style.display = 'block';
+        btnSelectFile.disabled = false;
+        setLoadingStatus('Select an Office file', 'No url parameter was provided. Choose a local PPTX/DOCX/XLSX/ODF file to preview.');
       }
 
-      // Scroll only the canvas while the mouse cursor is above it.
-      canvas.addEventListener('wheel', (event) => {
-        event.preventDefault();
-      }, {passive: false});
+      async function openLocalFile() {
+        btnSelectFile.disabled = true;
+        try {
+          let file;
+          if ('showOpenFilePicker' in window) {
+            const handles = await window.showOpenFilePicker({
+              types: [{
+                description: 'Office documents',
+                accept: {
+                  'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['.pptx'],
+                  'application/vnd.ms-powerpoint': ['.ppt'],
+                  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+                  'application/msword': ['.doc'],
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+                  'application/vnd.ms-excel': ['.xls'],
+                  'application/vnd.oasis.opendocument.presentation': ['.odp'],
+                  'application/vnd.oasis.opendocument.text': ['.odt'],
+                  'application/vnd.oasis.opendocument.spreadsheet': ['.ods']
+                }
+              }]
+            });
+            file = await handles[0].getFile();
+          } else {
+            file = await new Promise(function(resolve, reject) {
+              const input = document.createElement('input');
+              input.type = 'file';
+              input.accept = '.ppt,.pptx,.doc,.docx,.xls,.xlsx,.odt,.odp,.ods';
+              input.onchange = function(event) {
+                const selected = event.target.files && event.target.files[0];
+                selected ? resolve(selected) : reject(new Error('No file selected'));
+              };
+              input.click();
+            });
+          }
+          await openOfficeFile(file);
+        } catch (error) {
+          if (error && error.name === 'AbortError') {
+            showLocalFilePicker();
+            return;
+          }
+          showFatalError(error);
+        } finally {
+          btnSelectFile.disabled = false;
+        }
+      }
 
       window.onresize = function() {
-        // Workaround to inform Qt5 about changed browser zoom.
         setTimeout(function() {
           if (lastDevicePixelRatio) {
-            if (lastDevicePixelRatio != window.devicePixelRatio) {
+            if (lastDevicePixelRatio !== window.devicePixelRatio) {
               lastDevicePixelRatio = false;
               window.dispatchEvent(new Event('resize'));
             }
           } else {
-            lastDevicePixelRatio = window.devicePixelRatio
+            lastDevicePixelRatio = window.devicePixelRatio;
             window.dispatchEvent(new Event('resize'));
           }
         }, 100);
       };
 
+      var Module = {
+        canvas,
+        uno_scripts: ['./assets/vendor/zetajs/zeta.js', './office_thread.js'],
+        locateFile: function(path) { return sofficeBaseUrl + path; },
+        mainScriptUrlOrBlob: new Blob(
+          [`importScripts(${JSON.stringify(sofficeScriptUrl)});`],
+          { type: 'text/javascript' }
+        )
+      };
 
-      const soffice_js = document.createElement("script");
-      soffice_js.src = soffice_script_url;
-      // "onload" runs after the loaded script has run.
-      soffice_js.onload = function() {
-        console.log('PLUS: Configuring Module');
-        Module.uno_main.then(function(pThrPort) {
-          thrPort = pThrPort;
-          thrPort.onmessage = function(e) {
-            switch (e.data.cmd) {
-            case 'worker_ready':
-              installRuntimeFonts()
-                .catch(function(error) {
-                  console.warn('Runtime font install failed, continuing without extra fonts.', error);
-                  setLoadingStatus('Preparing fonts...', `Font install failed: ${error.message}. Continuing...`);
-                })
-                .finally(function() {
-                  thrPort.postMessage({ cmd: 'fonts_ready' });
-                });
-              break;
+      const sofficeScript = document.createElement('script');
+      sofficeScript.src = sofficeScriptUrl;
+      sofficeScript.onload = function() {
+        Module.uno_main.then(function(port) {
+          thrPort = port;
+          thrPort.onmessage = function(event) {
+            switch (event.data.cmd) {
             case 'thr_running':
-              setLoadingStatus('ZetaOffice is ready.', 'Select a file to start previewing.');
-              loadingInfo.style.display = 'none';
-              btnUploadFile.disabled = false;
-              break;
-            case 'ui_ready':  // user uploaded a file
-              // Trigger resize of the embedded window to match the canvas size.
-              // May somewhen be obsoleted by:
-              //   https://gerrit.libreoffice.org/c/core/+/174040
-              window.dispatchEvent(new Event('resize'));
-              setTimeout(function() {  // display Office UI properly
-                loadingInfo.style.display = 'none';
-                canvas.style.visibility = null;
-                btnDownloadFile.disabled = false;
-              }, 1000);
-              break;
-            case 'download':
-              const bytes = FS.readFile('/tmp/office/' + filename);
-              const blob = new Blob([bytes], {});
-              if (useFSAPI) {
-                saveFile(blob);
+              if (initialDocumentUrl) {
+                openDocumentUrl(initialDocumentUrl).catch(showFatalError);
+              } else {
+                showLocalFilePicker();
               }
-              else {
-                downloadFile(blob);
-              }
+              break;
+            case 'ui_ready':
+              showPreview();
               break;
             default:
-              throw Error('Unknown message command: ' + e.data.cmd);
+              throw Error('Unknown message command: ' + event.data.cmd);
             }
           };
         });
       };
-      console.log('Loading WASM binaries for ZetaJS from: ' + soffice_base_url);
-      // Hint: The global objects "canvas" and "Module" must exist before the next line.
-      document.body.appendChild(soffice_js);
+      sofficeScript.onerror = function() {
+        showFatalError(new Error(`Failed to load ${sofficeScriptUrl}`));
+      };
+
+      btnSelectFile.addEventListener('click', function() {
+        openLocalFile();
+      });
+
+      console.log('Loading WASM binaries for ZetaJS from: ' + sofficeBaseUrl);
+      document.body.appendChild(sofficeScript);
     </script>
   </body>
 </html>

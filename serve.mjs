@@ -29,6 +29,21 @@ const mimeTypes = new Map([
   ['.woff2', 'font/woff2'],
 ]);
 
+const bufferedExtensions = new Set([
+  '.data',
+  '.wasm',
+  '.pdf',
+  '.ppt',
+  '.pptx',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.odt',
+  '.odp',
+  '.ods',
+]);
+
 function isolationHeaders(extraHeaders = {}) {
   return {
     'Cross-Origin-Opener-Policy': 'same-origin',
@@ -132,7 +147,7 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    if (stat.size <= 1024 * 1024 || ext === '.data' || ext === '.wasm') {
+    if (stat.size <= 1024 * 1024 || bufferedExtensions.has(ext)) {
       fs.readFile(filePath, (readErr, buffer) => {
         if (readErr) {
           send(res, 500, { 'Content-Type': 'text/plain; charset=UTF-8' }, 'Read Failed');
