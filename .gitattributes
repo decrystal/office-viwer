@@ -1,0 +1,2 @@
+soffice.data filter=lfs diff=lfs merge=lfs -text
+soffice.wasm filter=lfs diff=lfs merge=lfs -text

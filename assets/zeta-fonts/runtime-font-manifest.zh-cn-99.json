@@ -1,0 +1,6 @@
+{
+  "name": "zetaoffice-windows-zh-cn-99",
+  "description": "Runtime overlay disabled because fonts are baked into the preload package.",
+  "configUrl": null,
+  "fonts": []
+}
