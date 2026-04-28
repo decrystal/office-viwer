@@ -1,0 +1,741 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Office PDF Viewer</title>
+    <script>
+      if (!location.pathname.endsWith('/')) {
+        location.replace(location.pathname + '/' + location.search + location.hash);
+      }
+    </script>
+    <script src="../assets/vendor/jszip/jszip.min.js"></script>
+    <script src="../assets/vendor/office-preview/font-normalizer.js"></script>
+    <style>
+      :root {
+        color-scheme: light;
+        --accent: #0f766e;
+        --bg: #e5e7eb;
+        --panel: rgba(255, 255, 255, 0.94);
+        --text: #111827;
+        --muted: #64748b;
+        --danger: #b91c1c;
+        --toolbar-height: 56px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      }
+
+      #qtcanvas {
+        display: none;
+      }
+
+      #pdfViewer {
+        position: fixed;
+        inset: 0;
+        display: none;
+        background: #9ca3af;
+      }
+
+      #pdfViewer.is-visible {
+        display: block;
+      }
+
+      #pdfToolbar {
+        position: fixed;
+        inset: 0 0 auto 0;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        height: var(--toolbar-height);
+        padding: 8px;
+        background: rgba(17, 24, 39, 0.92);
+        color: #ffffff;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+        backdrop-filter: blur(12px);
+      }
+
+      #pdfToolbar button {
+        min-width: 38px;
+        height: 36px;
+        border: 0;
+        border-radius: 999px;
+        background: #ffffff;
+        color: #111827;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 750;
+      }
+
+      #pdfToolbar button:disabled {
+        cursor: wait;
+        opacity: 0.55;
+      }
+
+      #pageInfo,
+      #zoomInfo {
+        min-width: 72px;
+        text-align: center;
+        font-size: 14px;
+        font-weight: 650;
+      }
+
+      #pdfPages {
+        position: fixed;
+        inset: var(--toolbar-height) 0 0 0;
+        overflow: auto;
+        padding: 22px;
+      }
+
+      .pdf-page {
+        display: block;
+        margin: 0 auto 22px;
+        background: #ffffff;
+        box-shadow: 0 14px 38px rgba(15, 23, 42, 0.25);
+      }
+
+      #statusOverlay {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+        background:
+          radial-gradient(circle at 24% 20%, rgba(15, 118, 110, 0.14), transparent 34%),
+          linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+      }
+
+      .status-card {
+        width: min(620px, 100%);
+        padding: 26px;
+        border: 1px solid rgba(15, 23, 42, 0.1);
+        border-radius: 20px;
+        background: var(--panel);
+        box-shadow: 0 26px 70px rgba(15, 23, 42, 0.16);
+      }
+
+      .spinner {
+        width: 42px;
+        height: 42px;
+        margin-bottom: 16px;
+        border: 5px solid rgba(15, 118, 110, 0.18);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+      }
+
+      #statusTitle {
+        margin: 0 0 8px;
+        font-size: clamp(19px, 4vw, 24px);
+        line-height: 1.25;
+      }
+
+      #statusDetail {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+      }
+
+      #localActions {
+        display: none;
+        margin-top: 20px;
+      }
+
+      #selectFileButton,
+      #retryButton {
+        appearance: none;
+        border: 0;
+        border-radius: 999px;
+        padding: 11px 18px;
+        background: var(--accent);
+        color: #ffffff;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 700;
+      }
+
+      #retryButton {
+        display: none;
+        margin-top: 18px;
+        background: var(--danger);
+      }
+
+      @media (max-width: 640px) {
+        :root {
+          --toolbar-height: 52px;
+        }
+
+        #pdfToolbar {
+          justify-content: space-between;
+          gap: 4px;
+          padding: 7px;
+        }
+
+        #pdfToolbar button {
+          min-width: 32px;
+          height: 32px;
+          font-size: 13px;
+        }
+
+        #pageInfo,
+        #zoomInfo {
+          min-width: 52px;
+          font-size: 12px;
+        }
+
+        #pdfPages {
+          padding: 12px;
+        }
+
+        .pdf-page {
+          margin-bottom: 14px;
+        }
+      }
+
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="pdfViewer">
+      <nav id="pdfToolbar" aria-label="PDF preview controls">
+        <button id="prevPageButton" type="button" aria-label="Previous page">&lt;</button>
+        <span id="pageInfo">0 / 0</span>
+        <button id="nextPageButton" type="button" aria-label="Next page">&gt;</button>
+        <button id="zoomOutButton" type="button" aria-label="Zoom out">-</button>
+        <span id="zoomInfo">100%</span>
+        <button id="zoomInButton" type="button" aria-label="Zoom in">+</button>
+      </nav>
+      <section id="pdfPages" aria-label="PDF pages"></section>
+    </main>
+
+    <canvas id="qtcanvas"></canvas>
+
+    <div id="statusOverlay">
+      <section class="status-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <h1 id="statusTitle">Office PDF viewer is loading...</h1>
+        <p id="statusDetail">Preparing WASM runtime...</p>
+        <div id="localActions">
+          <button id="selectFileButton" type="button">Select Office File</button>
+        </div>
+        <button id="retryButton" type="button">Retry</button>
+      </section>
+    </div>
+
+    <script type="module">
+      'use strict';
+
+      import * as pdfjsLib from '../assets/vendor/pdfjs/pdf.mjs';
+
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        new URL('../assets/vendor/pdfjs/pdf.worker.mjs', document.baseURI).href;
+
+      const query = new URLSearchParams(location.search);
+      const initialDocumentUrl = query.get('url') || '';
+      const runtimeBaseUrl = new URL('../', document.baseURI).href;
+      const canvas = document.getElementById('qtcanvas');
+      const pdfViewer = document.getElementById('pdfViewer');
+      const pdfPages = document.getElementById('pdfPages');
+      const statusOverlay = document.getElementById('statusOverlay');
+      const statusTitle = document.getElementById('statusTitle');
+      const statusDetail = document.getElementById('statusDetail');
+      const localActions = document.getElementById('localActions');
+      const selectFileButton = document.getElementById('selectFileButton');
+      const retryButton = document.getElementById('retryButton');
+      const prevPageButton = document.getElementById('prevPageButton');
+      const nextPageButton = document.getElementById('nextPageButton');
+      const zoomOutButton = document.getElementById('zoomOutButton');
+      const zoomInButton = document.getElementById('zoomInButton');
+      const pageInfo = document.getElementById('pageInfo');
+      const zoomInfo = document.getElementById('zoomInfo');
+
+      const runtimeCacheVersion = 'zeta-office-runtime-2026-04-28-v1';
+      const runtimeAssets = [
+        { name: 'soffice.wasm', type: 'application/wasm' },
+        { name: 'soffice.data', type: 'application/octet-stream' }
+      ];
+      const runtimeAssetBytes = new Map();
+
+      let thrPort;
+      let currentFile;
+      let currentPdfDocument;
+      let currentPage = 1;
+      let currentScale = 1;
+      let renderGeneration = 0;
+      let userZoomed = false;
+      let resizeTimer;
+
+      function setStatus(title, detail) {
+        statusTitle.textContent = title;
+        statusDetail.textContent = detail || '';
+      }
+
+      function openIndexedDb() {
+        return new Promise((resolve, reject) => {
+          if (!('indexedDB' in window)) {
+            resolve(null);
+            return;
+          }
+
+          const request = indexedDB.open('office-pdf-viewer-runtime', 1);
+          request.onupgradeneeded = function() {
+            request.result.createObjectStore('assets', { keyPath: 'key' });
+          };
+          request.onsuccess = function() { resolve(request.result); };
+          request.onerror = function() { reject(request.error); };
+        });
+      }
+
+      function idbGet(db, key) {
+        return new Promise((resolve, reject) => {
+          if (!db) {
+            resolve(undefined);
+            return;
+          }
+          const request = db.transaction('assets', 'readonly').objectStore('assets').get(key);
+          request.onsuccess = function() { resolve(request.result); };
+          request.onerror = function() { reject(request.error); };
+        });
+      }
+
+      function idbPut(db, value) {
+        return new Promise((resolve, reject) => {
+          if (!db) {
+            resolve();
+            return;
+          }
+          const request = db.transaction('assets', 'readwrite').objectStore('assets').put(value);
+          request.onsuccess = function() { resolve(); };
+          request.onerror = function() { reject(request.error); };
+        });
+      }
+
+      async function loadRuntimeAsset(db, asset, index) {
+        const key = `${runtimeCacheVersion}:${asset.name}`;
+        const cached = await idbGet(db, key);
+        if (cached && cached.bytes) {
+          setStatus('Loading WASM runtime...', `IndexedDB cache hit ${index + 1}/${runtimeAssets.length}: ${asset.name}`);
+          return cached.bytes;
+        }
+
+        const url = new URL(asset.name, runtimeBaseUrl).href;
+        setStatus('Caching WASM runtime...', `Downloading ${index + 1}/${runtimeAssets.length}: ${asset.name}`);
+        const response = await fetch(url, { cache: 'no-store' });
+        if (!response.ok) {
+          throw new Error(`Failed to fetch ${asset.name}: ${response.status}`);
+        }
+        const bytes = await response.arrayBuffer();
+        await idbPut(db, {
+          key,
+          name: asset.name,
+          version: runtimeCacheVersion,
+          bytes,
+          cachedAt: Date.now()
+        });
+        return bytes;
+      }
+
+      async function prepareRuntimeAssets() {
+        const db = await openIndexedDb();
+        for (let index = 0; index < runtimeAssets.length; index += 1) {
+          const asset = runtimeAssets[index];
+          const bytes = await loadRuntimeAsset(db, asset, index);
+          runtimeAssetBytes.set(asset.name, bytes);
+        }
+      }
+
+      function updatePdfControls() {
+        const pageCount = currentPdfDocument ? currentPdfDocument.numPages : 0;
+        pageInfo.textContent = `${currentPage} / ${pageCount}`;
+        zoomInfo.textContent = `${Math.round(currentScale * 100)}%`;
+        prevPageButton.disabled = currentPage <= 1;
+        nextPageButton.disabled = currentPage >= pageCount;
+      }
+
+      function autoScaleForPage(page) {
+        const viewport = page.getViewport({ scale: 1 });
+        const availableWidth = Math.max(240, pdfPages.clientWidth - (window.innerWidth < 640 ? 24 : 44));
+        return Math.min(1.6, Math.max(0.35, availableWidth / viewport.width));
+      }
+
+      async function renderCurrentPage() {
+        if (!currentPdfDocument) {
+          return;
+        }
+
+        renderGeneration += 1;
+        const generation = renderGeneration;
+        pdfPages.replaceChildren();
+        pdfViewer.classList.add('is-visible');
+        statusOverlay.style.display = 'grid';
+        localActions.style.display = 'none';
+        retryButton.style.display = 'none';
+        setStatus('Rendering PDF preview...', `Rendering page ${currentPage}/${currentPdfDocument.numPages}`);
+
+        const page = await currentPdfDocument.getPage(currentPage);
+        if (generation !== renderGeneration) {
+          return;
+        }
+
+        if (!userZoomed) {
+          currentScale = autoScaleForPage(page);
+        }
+        updatePdfControls();
+
+        const viewport = page.getViewport({ scale: currentScale });
+        const pageCanvas = document.createElement('canvas');
+        pageCanvas.className = 'pdf-page';
+        pageCanvas.dataset.page = String(currentPage);
+        pageCanvas.width = Math.ceil(viewport.width);
+        pageCanvas.height = Math.ceil(viewport.height);
+        pageCanvas.style.width = `${Math.ceil(viewport.width)}px`;
+        pageCanvas.style.height = `${Math.ceil(viewport.height)}px`;
+        pdfPages.appendChild(pageCanvas);
+
+        await page.render({
+          canvasContext: pageCanvas.getContext('2d'),
+          viewport
+        }).promise;
+
+        if (generation !== renderGeneration) {
+          return;
+        }
+        statusOverlay.style.display = 'none';
+        updatePdfControls();
+      }
+
+      async function renderPdfBytes(bytes) {
+        renderGeneration += 1;
+        pdfPages.replaceChildren();
+        pdfViewer.classList.add('is-visible');
+        statusOverlay.style.display = 'grid';
+        localActions.style.display = 'none';
+        retryButton.style.display = 'none';
+        setStatus('Rendering PDF preview...', 'Loading converted PDF...');
+
+        currentPdfDocument = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+        currentPage = 1;
+        userZoomed = false;
+        currentScale = 1;
+        updatePdfControls();
+        await renderCurrentPage();
+      }
+
+      async function rerenderPdfAtScale(nextScale) {
+        if (!currentPdfDocument) {
+          return;
+        }
+        userZoomed = true;
+        currentScale = Math.min(2.5, Math.max(0.35, nextScale));
+        await renderCurrentPage();
+      }
+
+      function showLocalPicker() {
+        pdfViewer.classList.remove('is-visible');
+        statusOverlay.style.display = 'grid';
+        localActions.style.display = 'block';
+        retryButton.style.display = 'none';
+        setStatus('Select an Office file', 'No url parameter was provided. Choose a local PPTX/DOCX/XLSX/ODF file to convert to PDF preview.');
+      }
+
+      function showError(error) {
+        console.error(error);
+        pdfViewer.classList.remove('is-visible');
+        statusOverlay.style.display = 'grid';
+        localActions.style.display = initialDocumentUrl ? 'none' : 'block';
+        retryButton.style.display = initialDocumentUrl ? 'inline-block' : 'none';
+        setStatus('Preview failed', error && error.message ? error.message : String(error));
+      }
+
+      function sanitizeFileName(value) {
+        return (value || 'document')
+          .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 160) || 'document';
+      }
+
+      function extensionFromContentType(contentType) {
+        const type = (contentType || '').split(';')[0].trim().toLowerCase();
+        const extensions = {
+          'application/vnd.ms-powerpoint': '.ppt',
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+          'application/msword': '.doc',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+          'application/vnd.ms-excel': '.xls',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+          'application/vnd.oasis.opendocument.text': '.odt',
+          'application/vnd.oasis.opendocument.presentation': '.odp',
+          'application/vnd.oasis.opendocument.spreadsheet': '.ods'
+        };
+        return extensions[type] || '';
+      }
+
+      function fileNameFromContentDisposition(value) {
+        const match = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(value || '');
+        return match ? decodeURIComponent(match[1] || match[2] || '') : '';
+      }
+
+      function fileNameFromUrl(url, headers) {
+        const headerName = fileNameFromContentDisposition(headers.get('content-disposition'));
+        if (headerName) {
+          return sanitizeFileName(headerName);
+        }
+
+        const urlName = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '');
+        const extension = extensionFromContentType(headers.get('content-type'));
+        const cleanName = sanitizeFileName(urlName || `document${extension || ''}`);
+        return /\.[a-z0-9]{2,8}$/i.test(cleanName) || !extension
+          ? cleanName
+          : `${cleanName}${extension}`;
+      }
+
+      function extensionFromFileName(fileName) {
+        const match = /\.[^.]+$/.exec(fileName || '');
+        return match ? match[0].toLowerCase() : '.docx';
+      }
+
+      async function normalizeOfficeFile(file) {
+        if (!window.OfficePreviewFontNormalizer) {
+          return file;
+        }
+        return window.OfficePreviewFontNormalizer.normalizePptxFile(file, {
+          onStatus(title, detail) {
+            setStatus(title, detail);
+          }
+        });
+      }
+
+      async function fetchDocumentFile(rawUrl) {
+        const url = new URL(rawUrl, document.baseURI);
+        if (url.protocol === 'file:') {
+          throw new Error('HTTP pages cannot fetch file:// URLs. Use the local file button or serve the Office file over HTTP(S).');
+        }
+
+        setStatus('Loading document...', url.href);
+        const response = await fetch(url.href, { cache: 'no-store', mode: 'cors' });
+        if (!response.ok) {
+          throw new Error(`Failed to fetch document: ${response.status} ${response.statusText}`);
+        }
+
+        const bytes = await response.arrayBuffer();
+        return new File([bytes], fileNameFromUrl(url, response.headers), {
+          type: response.headers.get('content-type') || 'application/octet-stream'
+        });
+      }
+
+      async function convertOfficeFile(file) {
+        currentFile = await normalizeOfficeFile(file);
+        const safeName = sanitizeFileName(currentFile.name);
+        const extension = extensionFromFileName(safeName);
+        const from = `/tmp/input${extension}`;
+        const to = '/tmp/output.pdf';
+        const inputBytes = new Uint8Array(await currentFile.arrayBuffer());
+
+        pdfViewer.classList.remove('is-visible');
+        statusOverlay.style.display = 'grid';
+        localActions.style.display = 'none';
+        retryButton.style.display = 'none';
+        setStatus('Converting Office to PDF...', safeName);
+
+        try { FS.unlink(from); } catch (error) {}
+        try { FS.unlink(to); } catch (error) {}
+        FS.writeFile(from, inputBytes);
+        thrPort.postMessage({ cmd: 'convert', from, to, sourceName: safeName, inputBytes: inputBytes.length });
+      }
+
+      async function convertFromUrl(rawUrl) {
+        const file = await fetchDocumentFile(rawUrl);
+        await convertOfficeFile(file);
+      }
+
+      async function selectLocalFile() {
+        try {
+          let file;
+          if ('showOpenFilePicker' in window) {
+            const handles = await window.showOpenFilePicker({
+              types: [{
+                description: 'Office documents',
+                accept: {
+                  'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['.pptx'],
+                  'application/vnd.ms-powerpoint': ['.ppt'],
+                  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+                  'application/msword': ['.doc'],
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+                  'application/vnd.ms-excel': ['.xls'],
+                  'application/vnd.oasis.opendocument.presentation': ['.odp'],
+                  'application/vnd.oasis.opendocument.text': ['.odt'],
+                  'application/vnd.oasis.opendocument.spreadsheet': ['.ods']
+                }
+              }]
+            });
+            file = await handles[0].getFile();
+          } else {
+            file = await new Promise(function(resolve, reject) {
+              const input = document.createElement('input');
+              input.type = 'file';
+              input.accept = '.ppt,.pptx,.doc,.docx,.xls,.xlsx,.odt,.odp,.ods';
+              input.onchange = function(event) {
+                const selected = event.target.files && event.target.files[0];
+                selected ? resolve(selected) : reject(new Error('No file selected'));
+              };
+              input.click();
+            });
+          }
+          await convertOfficeFile(file);
+        } catch (error) {
+          if (error && error.name === 'AbortError') {
+            showLocalPicker();
+            return;
+          }
+          showError(error);
+        }
+      }
+
+      function startRuntime() {
+        const sofficeScriptUrl = new URL('soffice.js', runtimeBaseUrl).href;
+        const metadataUrl = new URL('soffice.data.js.metadata', runtimeBaseUrl).href;
+
+        if (typeof SharedArrayBuffer === 'undefined') {
+          throw new Error('SharedArrayBuffer is unavailable. Serve this page with COOP/COEP headers from http://127.0.0.1:3100/viwer/.');
+        }
+
+        var Module = window.Module = {
+          canvas,
+          uno_scripts: [
+            new URL('../assets/vendor/zetajs/zeta.js', document.baseURI).href,
+            new URL('./office_thread.js', document.baseURI).href
+          ],
+          locateFile(path) {
+            if (path === 'soffice.data.js.metadata') {
+              return metadataUrl;
+            }
+            return new URL(path, runtimeBaseUrl).href;
+          },
+          mainScriptUrlOrBlob: new Blob(
+            [`importScripts(${JSON.stringify(sofficeScriptUrl)});`],
+            { type: 'text/javascript' }
+          ),
+          getPreloadedPackage(packageName, packageSize) {
+            const bytes = runtimeAssetBytes.get('soffice.data');
+            return bytes && bytes.byteLength === packageSize ? bytes : null;
+          },
+          instantiateWasm(imports, successCallback) {
+            const wasmBytes = runtimeAssetBytes.get('soffice.wasm');
+            if (!wasmBytes) {
+              return undefined;
+            }
+            WebAssembly.instantiate(wasmBytes, imports)
+              .then(function(output) {
+                successCallback(output.instance, output.module);
+              })
+              .catch(showError);
+            return {};
+          }
+        };
+
+        const script = document.createElement('script');
+        script.src = sofficeScriptUrl;
+        script.onload = function() {
+          Module.uno_main.then(function(port) {
+            thrPort = port;
+            thrPort.onmessage = function(event) {
+              switch (event.data.cmd) {
+                case 'thr_running':
+                  if (initialDocumentUrl) {
+                    convertFromUrl(initialDocumentUrl).catch(showError);
+                  } else {
+                    showLocalPicker();
+                  }
+                  break;
+                case 'converted': {
+                  const bytes = FS.readFile(event.data.to);
+                  renderPdfBytes(bytes).catch(showError);
+                  break;
+                }
+                case 'convert_error':
+                  showError(new Error(event.data.message || 'Office conversion failed'));
+                  break;
+                default:
+                  throw new Error(`Unknown command: ${event.data.cmd}`);
+              }
+            };
+          });
+        };
+        script.onerror = function() {
+          showError(new Error(`Failed to load ${sofficeScriptUrl}`));
+        };
+        document.body.appendChild(script);
+      }
+
+      selectFileButton.addEventListener('click', function() {
+        selectLocalFile();
+      });
+
+      retryButton.addEventListener('click', function() {
+        if (initialDocumentUrl) {
+          convertFromUrl(initialDocumentUrl).catch(showError);
+        } else if (currentFile) {
+          convertOfficeFile(currentFile).catch(showError);
+        }
+      });
+
+      prevPageButton.addEventListener('click', function() {
+        currentPage = Math.max(1, currentPage - 1);
+        renderCurrentPage().catch(showError);
+      });
+
+      nextPageButton.addEventListener('click', function() {
+        if (!currentPdfDocument) {
+          return;
+        }
+        currentPage = Math.min(currentPdfDocument.numPages, currentPage + 1);
+        renderCurrentPage().catch(showError);
+      });
+
+      zoomOutButton.addEventListener('click', function() {
+        rerenderPdfAtScale(currentScale - 0.1).catch(showError);
+      });
+
+      zoomInButton.addEventListener('click', function() {
+        rerenderPdfAtScale(currentScale + 0.1).catch(showError);
+      });
+
+      window.addEventListener('resize', function() {
+        if (!currentPdfDocument) {
+          return;
+        }
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(function() {
+          renderCurrentPage().catch(showError);
+        }, 120);
+      });
+
+      prepareRuntimeAssets()
+        .then(function() {
+          setStatus('Starting Office runtime...', 'Launching LibreOffice WASM from IndexedDB-backed assets...');
+          startRuntime();
+        })
+        .catch(showError);
+    </script>
+  </body>
+</html>

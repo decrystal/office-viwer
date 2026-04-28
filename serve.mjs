@@ -13,6 +13,7 @@ const port = Number(process.env.PORT || 3100);
 const mimeTypes = new Map([
   ['.html', 'text/html; charset=UTF-8'],
   ['.js', 'application/javascript; charset=UTF-8'],
+  ['.mjs', 'application/javascript; charset=UTF-8'],
   ['.css', 'text/css; charset=UTF-8'],
   ['.json', 'application/json; charset=UTF-8'],
   ['.conf', 'application/xml; charset=UTF-8'],
@@ -103,13 +104,30 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const filePath = resolveFilePath(requestUrl.pathname);
+  let filePath = resolveFilePath(requestUrl.pathname);
   if (!filePath) {
     send(res, 403, { 'Content-Type': 'text/plain; charset=UTF-8' }, 'Forbidden');
     return;
   }
 
   fs.stat(filePath, (statErr, stat) => {
+    if (!statErr && stat.isDirectory()) {
+      if (!requestUrl.pathname.endsWith('/')) {
+        send(res, 308, {
+          'Content-Type': 'text/plain; charset=UTF-8',
+          Location: `${requestUrl.pathname}/${requestUrl.search}`,
+        }, 'Redirecting');
+        return;
+      }
+
+      filePath = path.join(filePath, 'index.html');
+      try {
+        stat = fs.statSync(filePath);
+      } catch (error) {
+        statErr = error;
+      }
+    }
+
     if (statErr || !stat.isFile()) {
       send(res, 404, { 'Content-Type': 'text/plain; charset=UTF-8' }, 'Not Found');
       return;

@@ -20,6 +20,12 @@ Same-origin relative URLs also work:
 http://127.0.0.1:3100/?url=/docs/demo.pptx
 ```
 
+PDF conversion viewer:
+
+```text
+http://127.0.0.1:3100/viwer/?url=/docs/demo.pptx
+```
+
 ## Runtime Files
 
 - `index.html`: minimal iframe entry with `?url=` loading and local file fallback.
@@ -29,9 +35,10 @@ http://127.0.0.1:3100/?url=/docs/demo.pptx
 - `assets/vendor/jszip/jszip.min.js`: used by PPTX normalization.
 - `assets/vendor/zetajs/zeta.js`: ZetaJS bridge.
 - `serve.mjs`: local static server with COOP/COEP and range support.
+- `viwer/`: Office-to-PDF preview path. It hides LibreOffice UI, converts Office files to PDF in WASM, then displays the PDF in an iframe. WASM runtime binaries are cached in IndexedDB after the first load.
 
 ## Notes
 
 Document URLs are fetched by the browser, so cross-origin Office URLs must allow CORS. `file://` URLs cannot be fetched from an HTTP iframe by browser security policy; use the local file button or serve local Office files over HTTP.
 
-The page crops the LibreOffice canvas by default to keep only the preview area: slide thumbnails plus the main document canvas. The top menu/toolbar, right navigator, and bottom status bar are outside the visible iframe viewport.
+The page crops the LibreOffice canvas by default to keep only the main preview area. The top menu/toolbar, left slide thumbnails, right navigator, and bottom status bar are outside the visible iframe viewport. A small overlay provides responsive zoom controls independent of LibreOffice's own toolbar.

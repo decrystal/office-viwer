@@ -23,6 +23,9 @@ function demo() {
       case 'upload':
         loadFile(e.data.filename);
         break;
+      case 'zoom':
+        setZoom(e.data.action, e.data.value);
+        break;
       default:
         throw Error('Unknown message command: ' + e.data.cmd);
     }
@@ -44,6 +47,57 @@ function loadFile(filename) {
   zetajs.mainPort.postMessage({
     cmd: 'ui_ready'
   });
+}
+
+function dispatchCommand(command, args) {
+  if (!ctrl) {
+    return;
+  }
+
+  const dispatcher = css.frame.DispatchHelper.create(context);
+  try {
+    dispatcher.executeDispatch(ctrl.getFrame(), command, '', 0, args || []);
+  } finally {
+    if (dispatcher.delete) {
+      dispatcher.delete();
+    }
+  }
+}
+
+function setZoom(action, value) {
+  try {
+    switch (action) {
+      case 'in':
+        dispatchCommand('.uno:ZoomPlus');
+        break;
+      case 'out':
+        dispatchCommand('.uno:ZoomMinus');
+        break;
+      case 'reset':
+        dispatchCommand('.uno:Zoom100Percent');
+        break;
+      case 'set':
+        dispatchCommand('.uno:Zoom', [
+          new css.beans.PropertyValue({
+            Name: 'Zoom.Type',
+            Value: css.view.DocumentZoomType.BY_VALUE
+          }),
+          new css.beans.PropertyValue({
+            Name: 'Zoom.Value',
+            Value: value
+          })
+        ]);
+        break;
+      default:
+        throw Error('Unknown zoom action: ' + action);
+    }
+    zetajs.mainPort.postMessage({ cmd: 'zoom_done' });
+  } catch (error) {
+    zetajs.mainPort.postMessage({
+      cmd: 'zoom_error',
+      message: error && error.message ? error.message : String(error)
+    });
+  }
 }
 
 Module.zetajs.then(function(pZetajs) {
